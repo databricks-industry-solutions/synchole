@@ -39,7 +39,8 @@ jobs:
         with:
           path: site
 
-  # Only this job can mint the Pages OIDC token; the github-pages environment is restricted to main.
+  # Only this job can mint the Pages OIDC token. Before enabling, create the github-pages
+  # environment with a main-only deployment branch policy.
   deploy:
     name: Deploy to Pages
     needs: build

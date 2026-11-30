@@ -36,4 +36,4 @@ updates:
 
 # pip is not managed here: Dependabot cannot regenerate the uv-compiled, hash-pinned
 # requirements files correctly (it drops setuptools and platform markers).
-# update-python-locks.yml refreshes them instead.
+# Refresh them with the uv pip compile command in each file's header.
