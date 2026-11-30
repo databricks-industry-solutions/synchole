@@ -6,6 +6,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
 
   - package-ecosystem: npm
     directory: /app/synchole-control-plane
@@ -13,12 +17,23 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      # appkit and appkit-ui must move together.
+      appkit:
+        patterns:
+          - "@databricks/appkit*"
+      dev-dependencies:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+      prod-dependencies:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
 
-  - package-ecosystem: pip
-    directories:
-      - /
-      - /tests
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
+# pip is not managed here: Dependabot cannot regenerate the uv-compiled, hash-pinned
+# requirements files correctly (it drops setuptools and platform markers).
+# Refresh them with the uv pip compile command in each file's header.
