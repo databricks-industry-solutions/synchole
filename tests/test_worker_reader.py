@@ -81,9 +81,9 @@ class WorkerReaderTest(unittest.TestCase):
             )
             self.assertEqual(worker.sql_dialect, "oracle")
 
-    def test_federation_connection_fails_before_the_read(self) -> None:
-        with self.assertRaisesRegex(ValueError, "has type SQLSERVER"):
-            self.read_options(CONFIG, connection("SQLSERVER"))
+    def test_unsupported_connection_type_fails_before_the_read(self) -> None:
+        with self.assertRaisesRegex(ValueError, "has type MYSQL"):
+            self.read_options(CONFIG, connection("MYSQL"))
 
     def test_connection_database_is_passed_for_sql_server(self) -> None:
         options = self.read_options(
@@ -97,6 +97,62 @@ class WorkerReaderTest(unittest.TestCase):
             self.read_options(
                 replace(CONFIG, connection_database="other"),
                 connection("JDBC", "org.postgresql:postgresql:42.7.7"),
+            )
+
+
+class FederationReaderTest(unittest.TestCase):
+    def remote_query(self, config: IngestionConfig, connection_type: str, *args, **kwargs):
+        spark = MagicMock()
+        worker = TimestampWatermarkIngestionWorker(spark, RUNTIME, config)
+        with patch("synchole.workers.base.WorkspaceClient") as client:
+            client.return_value.connections.get.return_value = connection(connection_type)
+            worker.build_jdbc_reader(*args, **kwargs).load()
+        spark.read.format.assert_not_called()
+        statement, = spark.sql.call_args.args
+        return statement, spark.sql.call_args.kwargs["args"]
+
+    def test_federation_connection_reads_with_remote_query(self) -> None:
+        statement, args = self.remote_query(
+            replace(CONFIG, connection_name="omopconnection", connection_database="omop"),
+            "SQLSERVER",
+            "(SELECT * FROM dbo.CARE_SITE WHERE modified_at > CAST('x' AS DATETIME2)) src",
+            "care_site_id",
+            1,
+            900,
+        )
+        self.assertEqual(
+            statement,
+            "SELECT * FROM remote_query(:connection_name, database => :database, fetchsize => :fetchsize, "
+            "dbtable => :dbtable, partitionColumn => :partitionColumn, lowerBound => :lowerBound, "
+            "upperBound => :upperBound, numPartitions => :numPartitions)",
+        )
+        self.assertEqual(
+            args,
+            {
+                "connection_name": "omopconnection",
+                "database": "omop",
+                "fetchsize": "5000",
+                "dbtable": "(SELECT * FROM dbo.CARE_SITE WHERE modified_at > CAST('x' AS DATETIME2)) src",
+                "partitionColumn": "care_site_id",
+                "lowerBound": "1",
+                "upperBound": "900",
+                "numPartitions": "8",
+            },
+        )
+
+    def test_oracle_federation_connection_passes_the_service_name(self) -> None:
+        _, args = self.remote_query(replace(CONFIG, connection_database="ORCLPDB"), "ORACLE", "SALES.ORDERS")
+        self.assertEqual(args["service_name"], "ORCLPDB")
+        self.assertNotIn("database", args)
+
+    def test_federation_connection_needs_connection_database(self) -> None:
+        with self.assertRaisesRegex(ValueError, "needs the database: set connection_database"):
+            self.remote_query(CONFIG, "POSTGRESQL", "dbo.orders")
+
+    def test_federation_connection_rejects_options_remote_query_lacks(self) -> None:
+        with self.assertRaisesRegex(ValueError, "doesn't accept the 'prepareQuery' option"):
+            self.remote_query(
+                replace(CONFIG, connection_database="omop"), "SQLSERVER", "#changed", prepare_query="SELECT 1"
             )
 
 

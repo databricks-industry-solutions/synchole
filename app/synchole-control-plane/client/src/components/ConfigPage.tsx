@@ -710,10 +710,10 @@ function DiscoveryDialog({
                     </div>
                     <ControlledField
                       id="source-database"
-                      label="Database (optional)"
+                      label={databaseType === 'oracle' ? 'Oracle service name' : 'Database'}
                       value={database}
                       onChange={setDatabase}
-                      hint="SQL Server only. Leave empty to use the database in the connection URL."
+                      hint="Required for federation connections (TYPE SQLSERVER, POSTGRESQL, ORACLE). With a JDBC connection, SQL Server only."
                     />
                   </>
                 ) : connectionMode === 'uc_secret' ? (

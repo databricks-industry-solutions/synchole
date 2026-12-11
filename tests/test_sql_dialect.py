@@ -31,6 +31,8 @@ class SqlDialectTest(unittest.TestCase):
             detect_sql_dialect("jdbc:oracle:thin:@//host:1521/orcl"), "oracle"
         )
         self.assertEqual(detect_sql_dialect(""), "unknown")
+        # Driver names don't change URL detection: this host is PostgreSQL.
+        self.assertEqual(detect_sql_dialect("jdbc:postgresql://mssql-migration.corp:5432/db"), "postgres")
 
     def test_jdbc_connection_dialect_comes_from_the_driver(self) -> None:
         def connection(*dependencies: str) -> types.SimpleNamespace:
@@ -48,13 +50,20 @@ class SqlDialectTest(unittest.TestCase):
             connection_dialect("c", connection("/Volumes/main/libs/drivers/mssql-jdbc-12.8.1.jre11.jar")), "sqlserver"
         )
         self.assertEqual(connection_dialect("c", connection("/Volumes/main/libs/drivers/ojdbc11.jar")), "oracle")
-
-    def test_federation_connection_is_rejected(self) -> None:
-        connection = types.SimpleNamespace(
-            connection_type=types.SimpleNamespace(value="SQLSERVER"), environment_settings=None
+        # Only the JAR name counts, not the volume path.
+        self.assertEqual(
+            connection_dialect("c", connection("/Volumes/main/mssql_drivers/libs/postgresql-42.7.7.jar")), "postgres"
         )
-        with self.assertRaisesRegex(ValueError, "'omop' has type SQLSERVER.*TYPE JDBC"):
-            connection_dialect("omop", connection)
+
+    def test_federation_connection_dialect_comes_from_its_type(self) -> None:
+        for type_name, dialect in (("SQLSERVER", "sqlserver"), ("POSTGRESQL", "postgres"), ("ORACLE", "oracle")):
+            connection = types.SimpleNamespace(connection_type=types.SimpleNamespace(value=type_name))
+            self.assertEqual(connection_dialect("omop", connection), dialect)
+
+    def test_other_connection_types_are_rejected(self) -> None:
+        connection = types.SimpleNamespace(connection_type=types.SimpleNamespace(value="MYSQL"))
+        with self.assertRaisesRegex(ValueError, "'shop' has type MYSQL. SyncHole reads JDBC connections"):
+            connection_dialect("shop", connection)
 
     def test_jdbc_connection_with_unknown_driver_is_rejected(self) -> None:
         connection = types.SimpleNamespace(
