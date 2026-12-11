@@ -350,4 +350,4 @@ display(
 # COMMAND ----------
 
 # MAGIC %sh
-# MAGIC cp ../dist/synchole-1.0.0-py3-none-any.whl /Volumes/<catalog>/<schema>/<volume>/synchole-1.0.0-py3-none-any.whl
+# MAGIC cp ../dist/synchole-1.1.0-py3-none-any.whl /Volumes/<catalog>/<schema>/<volume>/synchole-1.1.0-py3-none-any.whl
