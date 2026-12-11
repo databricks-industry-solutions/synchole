@@ -11,7 +11,7 @@ Run this validation after an ingestion pipeline run to confirm that the source d
 
 - The ingestion config table must be readable at the FQN stored in the job's `configuration_fqn` parameter.
 - For JDBC sources: use `spark.read.format("jdbc")` with the JDBC URL and resolved credentials (no native driver installation needed for validation).
-- For UC Connection sources: the connection must be accessible via `spark.read.format("jdbc").option("databricks.connection", connection_name)`.
+- For UC Connection sources: the connection must be a `TYPE JDBC` connection readable via `spark.read.format("jdbc").option("databricks.connection", connection_name)`, with `dbtable` in its `externalOptionsAllowList`. Lakehouse Federation connections (`TYPE SQLSERVER`, ...) fail with `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`; for those, query with `remote_query(connection_name, query => ...)` instead.
 
 ## What the validation checks
 
@@ -242,5 +242,5 @@ Include all business columns (IDs, names, amounts, statuses, etc.).
 | Staging count > source count | **Expected for incremental ingestion** — staging uses append mode. Not a failure; report as ⚠️ warning |
 | Hash mismatch but counts match | Column value drift (e.g., updated timestamps, precision differences) — check which columns differ |
 | Source count > active count | Ingestion missed rows — check watermark window, JDBC partitioning bounds, or fetch size |
-| UC Connection error | Verify the connection name exists and the current user has USE permission on it |
+| UC Connection error | Verify the connection name exists, has type `JDBC`, allow-lists the options you pass, and the current user has `USE CONNECTION` on it |
 | Hash scope says "latest 1,000,000" | Table exceeded 1M rows; only the most recent 1M (by watermark_column) were hashed. This is by design for performance |

@@ -8,6 +8,7 @@ SyncHole is a Python package and Databricks App for metadata-driven JDBC ingesti
 2. [Installation and Setup](Installation-and-Setup): install the package and create the metadata tables.
 3. [Control Plane App](Control-Plane-App): deploy the app and manage everything from the UI.
 4. [Configuration Table](Configuration-Table): what each config column means and how to connect to sources.
+5. [Source Connections](Source-Connections): test connectivity and credentials, and create a Unity Catalog JDBC connection.
 
 ## Guides
 
@@ -16,6 +17,7 @@ SyncHole is a Python package and Databricks App for metadata-driven JDBC ingesti
 | [Architecture](Architecture) | Data flow (Bronze staging, Silver SCD Type 2) and the job's task graph |
 | [Installation and Setup](Installation-and-Setup) | Package install, wheel build, one-time Unity Catalog setup |
 | [Configuration Table](Configuration-Table) | `jdbc_ingestion_config` columns, adding rows, JDBC URL and UC connection options |
+| [Source Connections](Source-Connections) | Network and credential tests, sample JDBC queries per source, `CREATE CONNECTION ... TYPE JDBC` examples, troubleshooting |
 | [Running Ingestion](Running-Ingestion) | Running from a notebook or the CLI, fan-out planning, timestamp, change-table and change-procedure workers |
 | [Change-Tracking Profiles](Change-Tracking-Profiles) | Describing how a source system records changes: change tables, change procedures, templates |
 | [CDC Pipeline and Full Refresh](CDC-Pipeline-and-Full-Refresh) | SCD Type 2 flows per source type; whole-job and single-table full refresh |

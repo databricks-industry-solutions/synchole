@@ -5,6 +5,7 @@
 - [Architecture](Architecture)
 - [Installation and Setup](Installation-and-Setup)
 - [Configuration Table](Configuration-Table)
+- [Source Connections](Source-Connections)
 - [Change-Tracking Profiles](Change-Tracking-Profiles)
 - [Running Ingestion](Running-Ingestion)
 - [CDC Pipeline and Full Refresh](CDC-Pipeline-and-Full-Refresh)

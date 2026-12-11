@@ -14,8 +14,8 @@ from synchole.common import quote_sql_string
 from synchole.models import IngestionConfig, JdbcRuntimeSettings, ReadResult
 from synchole.sql_dialect import (
     SqlDialect,
+    connection_dialect,
     detect_sql_dialect,
-    dialect_from_connection_type,
     watermark_window_predicate,
 )
 
@@ -65,20 +65,8 @@ class JdbcIngestionWorker(ABC):
     def sql_dialect(self) -> SqlDialect:
         if self.config.jdbc_url:
             return detect_sql_dialect(self.config.jdbc_url)
-
-        connection = WorkspaceClient().connections.get(
-            name=self.config.connection_name
-        )
-        dialect = dialect_from_connection_type(connection.connection_type)
-        if dialect == "unknown":
-            connection_type = getattr(
-                connection.connection_type, "value", connection.connection_type
-            )
-            raise ValueError(
-                f"Unsupported SQL dialect for Unity Catalog connection "
-                f"'{self.config.connection_name}': {connection_type}"
-            )
-        return dialect
+        connection = WorkspaceClient().connections.get(name=self.config.connection_name)
+        return connection_dialect(self.config.connection_name, connection)
 
     def process(self) -> dict[str, Any]:
         _ctx = {
@@ -156,24 +144,30 @@ class JdbcIngestionWorker(ABC):
         upper_bound: int | None = None,
         prepare_query: str | None = None,
     ):
-        reader = (
-            self.spark.read.format("jdbc")
-            .option("dbtable", dbtable)
-            .options(**self.config.jdbc_properties)
-        )
+        reader = self.spark.read.format("jdbc").option("dbtable", dbtable)
         if prepare_query:
             # Prefixed to every query Spark sends on the same connection (schema probe and data read).
             reader = reader.option("prepareQuery", prepare_query)
         if self.config.jdbc_url:
-            reader = reader.option("url", self.config.jdbc_url)
+            reader = reader.option("url", self.config.jdbc_url).options(**self.config.jdbc_properties)
         else:
             if not self.config.connection_name:
                 raise ValueError("Either jdbc_url or connection_name is required in the configuration row")
-            reader = reader.option("databricks.connection", self.config.connection_name)
+            # Looking up the dialect also rejects connections Spark can't read this way, before the read fails.
+            dialect = self.sql_dialect
+            # The connection holds the credentials: Spark rejects user or password next to it.
+            reader = reader.option("databricks.connection", self.config.connection_name).option(
+                "fetchsize", str(self.config.fetch_size)
+            )
             if self.config.connection_database:
-                # Same option names as remote_query; the connection must allow-list them.
-                database_option = "service_name" if self.sql_dialect == "oracle" else "database"
-                reader = reader.option(database_option, self.config.connection_database)
+                # Only the SQL Server driver takes the database as a connection property; other sources read the
+                # database in the connection URL. The connection must allow-list the option.
+                if dialect != "sqlserver":
+                    raise ValueError(
+                        f"connection_database works only with SQL Server; put the {dialect} database in the URL "
+                        f"of connection '{self.config.connection_name}' instead (one connection per database)"
+                    )
+                reader = reader.option("database", self.config.connection_database)
 
         if (
             partition_column

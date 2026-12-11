@@ -9,8 +9,8 @@ delta_tables.DeltaTable = object
 sys.modules.setdefault("delta.tables", delta_tables)
 
 from synchole.sql_dialect import (
+    connection_dialect,
     detect_sql_dialect,
-    dialect_from_connection_type,
     sql_bigint_cast,
     sql_exists_subquery,
     sql_timestamp_literal,
@@ -32,14 +32,36 @@ class SqlDialectTest(unittest.TestCase):
         )
         self.assertEqual(detect_sql_dialect(""), "unknown")
 
-    def test_detect_from_uc_connection_type(self) -> None:
-        connection_type = types.SimpleNamespace(value="SQLSERVER")
+    def test_jdbc_connection_dialect_comes_from_the_driver(self) -> None:
+        def connection(*dependencies: str) -> types.SimpleNamespace:
+            return types.SimpleNamespace(
+                connection_type=types.SimpleNamespace(value="JDBC"),
+                url="jdbc://host:5432/",  # what the API returns: no subprotocol
+                environment_settings=types.SimpleNamespace(java_dependencies=list(dependencies)),
+            )
+
+        self.assertEqual(connection_dialect("c", connection("org.postgresql:postgresql:42.7.7")), "postgres")
         self.assertEqual(
-            dialect_from_connection_type(connection_type), "sqlserver"
+            connection_dialect("c", connection("com.microsoft.sqlserver:mssql-jdbc:12.8.1.jre11")), "sqlserver"
         )
-        self.assertEqual(dialect_from_connection_type("POSTGRESQL"), "postgres")
-        self.assertEqual(dialect_from_connection_type("ORACLE"), "oracle")
-        self.assertEqual(dialect_from_connection_type("MYSQL"), "unknown")
+        self.assertEqual(
+            connection_dialect("c", connection("/Volumes/main/libs/drivers/mssql-jdbc-12.8.1.jre11.jar")), "sqlserver"
+        )
+        self.assertEqual(connection_dialect("c", connection("/Volumes/main/libs/drivers/ojdbc11.jar")), "oracle")
+
+    def test_federation_connection_is_rejected(self) -> None:
+        connection = types.SimpleNamespace(
+            connection_type=types.SimpleNamespace(value="SQLSERVER"), environment_settings=None
+        )
+        with self.assertRaisesRegex(ValueError, "'omop' has type SQLSERVER.*TYPE JDBC"):
+            connection_dialect("omop", connection)
+
+    def test_jdbc_connection_with_unknown_driver_is_rejected(self) -> None:
+        connection = types.SimpleNamespace(
+            connection_type="JDBC", environment_settings=types.SimpleNamespace(java_dependencies=["/Volumes/x/driver.jar"])
+        )
+        with self.assertRaisesRegex(ValueError, r"dialect of JDBC connection 'conn' from its driver \(/Volumes/x/driver.jar\)"):
+            connection_dialect("conn", connection)
 
     def test_timestamp_literal_per_engine(self) -> None:
         value = "2024-01-02 03:04:05"
