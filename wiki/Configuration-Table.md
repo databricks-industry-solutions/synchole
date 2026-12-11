@@ -20,8 +20,8 @@
 | `jdbc_user` | STRING | no | JDBC username |
 | `jdbc_secret_scope` / `jdbc_secret_key` | STRING | no | Databricks secret holding the JDBC password (set both or neither) |
 | `uc_secret_name` | STRING | no | Unity Catalog secret as `catalog.schema.secret_name`, used instead of a scope/key |
-| `connection_name` | STRING | one of* | Unity Catalog connection of `TYPE JDBC`, used instead of `jdbc_url`. Lakehouse Federation connections (`TYPE SQLSERVER`, ...) are rejected. See [Source Connections](Source-Connections) |
-| `connection_database` | STRING | no | With `connection_name` on SQL Server: database to read instead of the one in the connection URL (the connection must allow-list `database`). Rejected for other sources. Ignored without a connection |
+| `connection_name` | STRING | one of* | Unity Catalog connection used instead of `jdbc_url`: a `TYPE JDBC` connection, or a Lakehouse Federation connection of type `SQLSERVER`, `POSTGRESQL` or `ORACLE` (read with `remote_query`). See [Source Connections](Source-Connections) |
+| `connection_database` | STRING | no* | With a federation connection: the database to read (Oracle: the service name); *required. With a JDBC connection on SQL Server: the database to read instead of the one in the connection URL (the connection must allow-list `database`); rejected for other JDBC sources. Ignored without a connection |
 | `watermark_threshold_minutes` | INT | no | Incremental cutoff lag behind `now()` (default 5) |
 | `fetch_size` | INT | no | JDBC fetch size (default 10000) |
 | `num_partitions` | INT | no | JDBC parallelism (default 8) |
@@ -69,9 +69,10 @@ On an existing config table, selecting its location in the Control Plane app add
 
 ## JDBC Connection Options
 
-Connections are configured per config row, and every row must use one of these two modes:
+Connections are configured per config row, and every row must use one of these three modes:
 
 - **JDBC URL** — set `jdbc_url`, `jdbc_user`, and either `jdbc_secret_scope` + `jdbc_secret_key` or `uc_secret_name`. The SQL dialect is detected from the URL.
-- **Unity Catalog JDBC connection** — set `connection_name` to a connection created with `CREATE CONNECTION ... TYPE JDBC`, and leave `jdbc_url`, `jdbc_user` and the secret columns empty. The dialect is detected from the connection's driver (`java_dependencies`): its Maven coordinate or JAR name must contain `mssql`, `postgresql` or `ojdbc`. Its `externalOptionsAllowList` must include the options SyncHole sets, at least `dbtable` and `fetchsize`. On SQL Server, set `connection_database` to read another database than the one in the connection URL. Lakehouse Federation connections (`TYPE SQLSERVER`, `TYPE POSTGRESQL`, `TYPE ORACLE`) don't work here: Spark rejects them with `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`.
+- **Unity Catalog JDBC connection** — set `connection_name` to a connection created with `CREATE CONNECTION ... TYPE JDBC`, and leave `jdbc_url`, `jdbc_user` and the secret columns empty. The dialect is detected from the connection's driver (`java_dependencies`): its Maven coordinate or JAR name must contain `mssql`, `postgresql` or `ojdbc`. Its `externalOptionsAllowList` must include the options SyncHole sets, at least `dbtable` and `fetchsize`. On SQL Server, set `connection_database` to read another database than the one in the connection URL.
+- **Lakehouse Federation connection** — set `connection_name` to a connection of `TYPE SQLSERVER`, `TYPE POSTGRESQL` or `TYPE ORACLE`, and `connection_database` to the database (Oracle: the service name). SyncHole reads it with `remote_query`, because Spark rejects these connections in the `databricks.connection` option. The dialect comes from the connection type. SQL Server change procedures aren't supported this way.
 
 Supported dialects: SQL Server, Oracle, and PostgreSQL. [Source Connections](Source-Connections) has connectivity tests, sample JDBC queries for each source, and `CREATE CONNECTION` examples.

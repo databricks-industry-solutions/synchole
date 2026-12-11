@@ -7,24 +7,33 @@ from synchole.common import quote_sql_string
 SqlDialect = Literal["postgres", "sqlserver", "oracle", "unknown"]
 
 
-def connection_dialect(connection_name: str, connection: object) -> SqlDialect:
-    """SQL dialect of a Unity Catalog connection that Spark reads with the databricks.connection option.
+# Lakehouse Federation connection types SyncHole reads with remote_query.
+FEDERATION_DIALECTS: dict[str, SqlDialect] = {"SQLSERVER": "sqlserver", "POSTGRESQL": "postgres", "ORACLE": "oracle"}
 
-    Spark accepts only JDBC connections there: Lakehouse Federation connections (SQLSERVER, POSTGRESQL,
-    ORACLE, ...) fail with CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION. The API doesn't return the URL of a
-    JDBC connection (only jdbc://host:port/), so the dialect comes from its driver, in java_dependencies.
-    """
+
+def connection_type_name(connection: object) -> str:
     connection_type = getattr(connection, "connection_type", None)
-    type_name = str(getattr(connection_type, "value", connection_type) or "").upper()
+    return str(getattr(connection_type, "value", connection_type) or "").upper()
+
+
+def connection_dialect(connection_name: str, connection: object) -> SqlDialect:
+    """SQL dialect of a Unity Catalog connection SyncHole can read.
+
+    Lakehouse Federation connections (SQLSERVER, POSTGRESQL, ORACLE) are read with remote_query and named by their
+    type. JDBC connections are read with spark.read.format("jdbc") and the databricks.connection option; the API
+    doesn't return their URL (only jdbc://host:port/), so the dialect comes from the driver, in java_dependencies.
+    """
+    type_name = connection_type_name(connection)
+    if type_name in FEDERATION_DIALECTS:
+        return FEDERATION_DIALECTS[type_name]
     if type_name != "JDBC":
         raise ValueError(
-            f"Unity Catalog connection '{connection_name}' has type {type_name or 'unknown'}. SyncHole reads "
-            "with spark.read.format('jdbc') and the databricks.connection option, which accepts only JDBC "
-            "connections (CREATE CONNECTION ... TYPE JDBC). Create a JDBC connection, or set jdbc_url instead."
+            f"Unity Catalog connection '{connection_name}' has type {type_name or 'unknown'}. SyncHole reads JDBC "
+            "connections and Lakehouse Federation connections of type SQLSERVER, POSTGRESQL or ORACLE."
         )
     settings = getattr(connection, "environment_settings", None)
     dependencies = list(getattr(settings, "java_dependencies", None) or [])
-    dialect = detect_sql_dialect(" ".join(dependencies))
+    dialect = driver_dialect(dependencies)
     if dialect == "unknown":
         raise ValueError(
             f"Cannot tell the SQL dialect of JDBC connection '{connection_name}' from its driver "
@@ -36,12 +45,25 @@ def connection_dialect(connection_name: str, connection: object) -> SqlDialect:
 
 def detect_sql_dialect(jdbc_url: str, extra: str = "") -> SqlDialect:
     blob = f"{jdbc_url} {extra}".lower()
-    if any(token in blob for token in ("sqlserver", "jtds", "mssql")):
+    if any(token in blob for token in ("sqlserver", "jtds", "microsoft.sqlserver")):
         return "sqlserver"
-    if "oracle" in blob or "ojdbc" in blob:
+    if "oracle" in blob:
         return "oracle"
     if "postgres" in blob:
         return "postgres"
+    return "unknown"
+
+
+def driver_dialect(java_dependencies: list[str]) -> SqlDialect:
+    """SQL dialect of a JDBC driver, from its Maven coordinate or JAR file name."""
+    for dependency in java_dependencies:
+        name = dependency.lower().rsplit("/", 1)[-1]  # the JAR name, not the volume path
+        if "mssql" in name or "sqlserver" in name or "jtds" in name:
+            return "sqlserver"
+        if "ojdbc" in name or "oracle" in name:
+            return "oracle"
+        if "postgresql" in name:
+            return "postgres"
     return "unknown"
 
 

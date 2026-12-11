@@ -12,9 +12,12 @@ from pyspark.sql import functions as F
 
 from synchole.common import quote_sql_string
 from synchole.models import IngestionConfig, JdbcRuntimeSettings, ReadResult
+from synchole.remote_query import RemoteQueryReader
 from synchole.sql_dialect import (
+    FEDERATION_DIALECTS,
     SqlDialect,
     connection_dialect,
+    connection_type_name,
     detect_sql_dialect,
     watermark_window_predicate,
 )
@@ -62,11 +65,20 @@ class JdbcIngestionWorker(ABC):
         return str(row["status"]) if row and row["status"] is not None else None
 
     @cached_property
+    def uc_connection(self):
+        """The Unity Catalog connection of a row without jdbc_url."""
+        return WorkspaceClient().connections.get(name=self.config.connection_name)
+
+    @cached_property
     def sql_dialect(self) -> SqlDialect:
         if self.config.jdbc_url:
             return detect_sql_dialect(self.config.jdbc_url)
-        connection = WorkspaceClient().connections.get(name=self.config.connection_name)
-        return connection_dialect(self.config.connection_name, connection)
+        return connection_dialect(self.config.connection_name, self.uc_connection)
+
+    @property
+    def reads_with_remote_query(self) -> bool:
+        """Lakehouse Federation connections can't be read with databricks.connection, only with remote_query."""
+        return not self.config.jdbc_url and connection_type_name(self.uc_connection) in FEDERATION_DIALECTS
 
     def process(self) -> dict[str, Any]:
         _ctx = {
@@ -144,20 +156,35 @@ class JdbcIngestionWorker(ABC):
         upper_bound: int | None = None,
         prepare_query: str | None = None,
     ):
-        reader = self.spark.read.format("jdbc").option("dbtable", dbtable)
-        if prepare_query:
-            # Prefixed to every query Spark sends on the same connection (schema probe and data read).
-            reader = reader.option("prepareQuery", prepare_query)
         if self.config.jdbc_url:
-            reader = reader.option("url", self.config.jdbc_url).options(**self.config.jdbc_properties)
+            reader = (
+                self.spark.read.format("jdbc")
+                .option("url", self.config.jdbc_url)
+                .options(**self.config.jdbc_properties)
+            )
+        elif not self.config.connection_name:
+            raise ValueError("Either jdbc_url or connection_name is required in the configuration row")
+        elif self.reads_with_remote_query:
+            # remote_query needs the database: a federation connection to SQL Server or PostgreSQL has none.
+            if not self.config.connection_database:
+                raise ValueError(
+                    f"Connection '{self.config.connection_name}' is a Lakehouse Federation connection, read with "
+                    "remote_query, which needs the database: set connection_database (Oracle: the service name)"
+                )
+            database_option = "service_name" if self.sql_dialect == "oracle" else "database"
+            reader = (
+                RemoteQueryReader(self.spark, self.config.connection_name)
+                .option(database_option, self.config.connection_database)
+                .option("fetchsize", self.config.fetch_size)
+            )
         else:
-            if not self.config.connection_name:
-                raise ValueError("Either jdbc_url or connection_name is required in the configuration row")
-            # Looking up the dialect also rejects connections Spark can't read this way, before the read fails.
+            # Looking up the dialect also rejects connections SyncHole can't read, before the read fails.
             dialect = self.sql_dialect
             # The connection holds the credentials: Spark rejects user or password next to it.
-            reader = reader.option("databricks.connection", self.config.connection_name).option(
-                "fetchsize", str(self.config.fetch_size)
+            reader = (
+                self.spark.read.format("jdbc")
+                .option("databricks.connection", self.config.connection_name)
+                .option("fetchsize", str(self.config.fetch_size))
             )
             if self.config.connection_database:
                 # Only the SQL Server driver takes the database as a connection property; other sources read the
@@ -168,6 +195,10 @@ class JdbcIngestionWorker(ABC):
                         f"of connection '{self.config.connection_name}' instead (one connection per database)"
                     )
                 reader = reader.option("database", self.config.connection_database)
+        reader = reader.option("dbtable", dbtable)
+        if prepare_query:
+            # Prefixed to every query Spark sends on the same connection (schema probe and data read).
+            reader = reader.option("prepareQuery", prepare_query)
 
         if (
             partition_column

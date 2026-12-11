@@ -1,21 +1,30 @@
 # Source Connections
 
-Every config row reads its source over JDBC, in one of two ways:
+Every config row reads its source in one of three ways:
 
-| Mode                            | Config row columns                                                            | Credentials live in                  |
-| ------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------ |
-| **JDBC URL**                    | `jdbc_url`, `jdbc_user`, and `jdbc_secret_scope` + `jdbc_secret_key` or `uc_secret_name` | A Databricks secret or a UC secret   |
-| **Unity Catalog JDBC connection** | `connection_name` (and optionally `connection_database`)                     | The connection                       |
+| Mode                                | Config row columns                                                                         | SyncHole reads with                                         | Credentials live in                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ---------------------------------- |
+| **JDBC URL**                        | `jdbc_url`, `jdbc_user`, and `jdbc_secret_scope` + `jdbc_secret_key` or `uc_secret_name`    | `spark.read.format("jdbc")` with the URL                    | A Databricks secret or a UC secret |
+| **Unity Catalog JDBC connection**   | `connection_name` (and optionally `connection_database`, SQL Server only)                  | `spark.read.format("jdbc")` with `databricks.connection`    | The connection                     |
+| **Lakehouse Federation connection** | `connection_name` and `connection_database` (required)                                     | `remote_query`                                              | The connection                     |
 
 SyncHole supports **SQL Server**, **PostgreSQL** (including [Lakebase](Lakebase-Test-Setup)) and **Oracle**. The SQL
-dialect comes from the row's `jdbc_url`, or from the driver of the connection: the API doesn't return a connection's
-URL, so SyncHole reads its `java_dependencies`.
+dialect comes from the row's `jdbc_url`, from the type of a federation connection (`SQLSERVER`, `POSTGRESQL`,
+`ORACLE`), or from the driver of a JDBC connection: the API doesn't return a JDBC connection's URL, so SyncHole reads
+its `java_dependencies`.
 
-> **Use a `TYPE JDBC` connection, not a Lakehouse Federation one.** SyncHole reads with
-> `spark.read.format("jdbc").option("databricks.connection", ...)`, and Spark accepts only JDBC connections there.
-> A connection created with `TYPE SQLSERVER`, `TYPE POSTGRESQL` or `TYPE ORACLE` fails with
-> `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`, so SyncHole rejects it before reading. Federation connections
-> still work for table discovery in the [Control Plane app](Control-Plane-App), which uses `remote_query`.
+Spark rejects federation connections in the `databricks.connection` option, with
+`CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`, so SyncHole reads them with `remote_query`, which takes the same
+options. Which connection to pick:
+
+|                                   | JDBC connection (`TYPE JDBC`)                                           | Federation connection (`TYPE SQLSERVER` / `POSTGRESQL` / `ORACLE`)          |
+| --------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Driver                            | Yours, in `java_dependencies`                                           | Built in                                                                     |
+| Database                          | In the URL; SQL Server rows may override it with `connection_database`   | Set per row in `connection_database` (Oracle: the service name)              |
+| Options SyncHole may set          | Those listed in `externalOptionsAllowList`                              | `remote_query`'s: `dbtable`, `fetchsize`, partitioning, database             |
+| SQL Server change procedures      | Supported (add `prepareQuery,sessionInitStatement` to the allow-list)   | Not supported: `remote_query` has no `prepareQuery` / `sessionInitStatement` |
+| Compute                           | Serverless, or Databricks Runtime 17.3 LTS and above                     | Serverless, or Databricks Runtime 18 LTS and above                           |
+| Also usable for                   | `remote_query`, the Spark data source API                               | Foreign catalogs, `remote_query`, table discovery in the [app](Control-Plane-App) |
 
 Work through the steps below in a notebook on the **same compute** the ingestion job will use (serverless or a
 classic cluster). Network routes, drivers and connection support differ between compute types, so a test on other
@@ -267,11 +276,52 @@ left empty. See [Configuration Table](Configuration-Table#adding-config-rows).
 
 ---
 
+## 5. Or use a Lakehouse Federation connection
+
+An existing federation connection works without a driver or an allow-list. Create one if needed:
+
+```sql
+-- SQL Server
+CREATE CONNECTION sqlserver_federation TYPE SQLSERVER
+OPTIONS (host '<host>', port '1433', user '<user>', password secret('<scope>', '<key>'), trustServerCertificate 'true');
+
+-- PostgreSQL and Lakebase
+CREATE CONNECTION postgres_federation TYPE POSTGRESQL
+OPTIONS (host '<host>', port '5432', user '<user>', password secret('<scope>', '<key>'));
+
+-- Oracle
+CREATE CONNECTION oracle_federation TYPE ORACLE
+OPTIONS (host '<host>', port '1521', user '<user>', password secret('<scope>', '<key>'));
+
+GRANT USE CONNECTION ON CONNECTION sqlserver_federation TO `<user, group or service principal>`;
+```
+
+Test it with the call SyncHole makes. `database` is required (Oracle: `service_name`), and `dbtable` can be a
+subquery in the source's dialect:
+
+```python
+display(spark.sql(
+    """SELECT * FROM remote_query(:conn, database => :database, fetchsize => '10000',
+         dbtable => '(SELECT COUNT(*) AS row_count, MAX(modified_at) AS last_change FROM dbo.orders) t')""",
+    args={"conn": "sqlserver_federation", "database": "<database>"},
+))
+```
+
+Then set the config row: `connection_name = 'sqlserver_federation'` and `connection_database = '<database>'`, with
+`jdbc_url`, `jdbc_user` and the secret columns left empty. Rows that use a change procedure on SQL Server need a JDBC
+connection or `jdbc_url` instead: SyncHole rejects them with `doesn't accept the 'prepareQuery' option`.
+
+---
+
 ## Troubleshooting
 
 | Error                                                                         | Cause and fix                                                                                                                                                     |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION` or `Unity Catalog connection '…' has type SQLSERVER` | The connection is a Lakehouse Federation connection. Create a `TYPE JDBC` connection (step 3), or use `jdbc_url`.                                               |
+| `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`                         | You read a federation connection with `spark.read.format(...)` and `databricks.connection`. Use `remote_query` (step 5); SyncHole does so for these connections. |
+| `Unity Catalog connection '…' has type MYSQL` (or another type)               | SyncHole reads JDBC connections and federation connections of type `SQLSERVER`, `POSTGRESQL` or `ORACLE` only.                                                   |
+| `… read with remote_query, which needs the database`                          | Set `connection_database` on the row (Oracle: the service name). Federation connections to SQL Server and PostgreSQL don't store a database.                     |
+| `… doesn't accept the 'prepareQuery' option`                                  | A SQL Server change procedure over a federation connection. Use a JDBC connection (step 3) or `jdbc_url` for that table.                                         |
+| `DATA_SOURCE_OPTION_IS_REQUIRED] Option database is required`                 | A `remote_query` call without `database`. Add it (Oracle: `service_name`).                                                                                       |
 | `FAILED_JDBC.CONNECTION` / `Failed to connect`                                | A generic wrapper. Expand the stack trace and read the last `Caused by:` line, then run steps 1 and 2 on the same compute.                                        |
 | An option is not allowed for the connection                                    | Add the option to `externalOptionsAllowList` (step 3), or drop `user` / `password` from the read: they come from the connection.                                 |
 | `Cannot tell the SQL dialect of JDBC connection`                              | The driver's Maven coordinate or JAR name doesn't say which database it is for. Use the Maven coordinate, or rename the JAR to keep `mssql`, `postgresql` or `ojdbc` in it, then recreate the connection. |

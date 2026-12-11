@@ -11,7 +11,7 @@ Run this validation after an ingestion pipeline run to confirm that the source d
 
 - The ingestion config table must be readable at the FQN stored in the job's `configuration_fqn` parameter.
 - For JDBC sources: use `spark.read.format("jdbc")` with the JDBC URL and resolved credentials (no native driver installation needed for validation).
-- For UC Connection sources: the connection must be a `TYPE JDBC` connection readable via `spark.read.format("jdbc").option("databricks.connection", connection_name)`, with `dbtable` in its `externalOptionsAllowList`. Lakehouse Federation connections (`TYPE SQLSERVER`, ...) fail with `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`; for those, query with `remote_query(connection_name, query => ...)` instead.
+- For UC Connection sources: a `TYPE JDBC` connection is read via `spark.read.format("jdbc").option("databricks.connection", connection_name)`, with `dbtable` in its `externalOptionsAllowList`. Lakehouse Federation connections (`TYPE SQLSERVER`, `POSTGRESQL`, `ORACLE`) fail there with `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`; read them with `spark.sql("SELECT * FROM remote_query(:conn, database => :db, dbtable => :tbl)", args=...)`, using the row's `connection_database` (Oracle: `service_name =>`).
 
 ## What the validation checks
 
