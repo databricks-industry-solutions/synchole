@@ -32,13 +32,13 @@ The config table FQN follows the pattern `<catalog>.<schema>.jdbc_ingestion_conf
 | `jdbc_secret_scope` | STRING | Conditional | Databricks legacy secret scope for password. Must be set together with `jdbc_secret_key`. |
 | `jdbc_secret_key` | STRING | Conditional | Secret key within the scope. Must be set together with `jdbc_secret_scope`. |
 | `uc_secret_name` | STRING | Conditional | UC secret in `catalog.schema.secret_key` format (e.g. `my_catalog.my_schema.db_pass`). Alternative to scope/key secrets. |
-| `connection_name` | STRING | Conditional | Unity Catalog connection name (e.g. `my_postgres_connection`). **If set, `jdbc_url`, `jdbc_user`, and secrets are not required** — the connection handles authentication. |
+| `connection_name` | STRING | Conditional | Unity Catalog connection created with `TYPE JDBC` (e.g. `my_postgres_jdbc`). **If set, leave `jdbc_url`, `jdbc_user`, and secrets NULL** — the connection handles authentication. Lakehouse Federation connections (`TYPE SQLSERVER`, `POSTGRESQL`, `ORACLE`) are rejected. |
 | `watermark_threshold_minutes` | INT | ✅ | Lookback safety window in minutes (default: `5`). |
 | `fetch_size` | INT | ✅ | JDBC fetch size (default: `10000`). |
 | `num_partitions` | INT | ✅ | Number of parallel JDBC read partitions (default: `8`). |
 | `update_dttm` | TIMESTAMP | Auto | Set to `current_timestamp()` on insert/update. |
 | `enabled` | BOOLEAN | ✅ | `true` to include in ingestion runs, `false` to skip. |
-| `connection_database` | STRING | Optional | Only with `connection_name`: database to read instead of the connection's default (Oracle: service name). The UC connection must allow-list the `database` / `service_name` option. |
+| `connection_database` | STRING | Optional | Only with `connection_name` on SQL Server: database to read instead of the one in the connection URL. The connection must allow-list `database`. Rejected for PostgreSQL and Oracle: use one connection per database. |
 
 ## Connection methods
 
@@ -46,7 +46,13 @@ Every config row must use **one** of two connection methods:
 
 ### Option A — Unity Catalog Connection (preferred)
 
-Set `connection_name` to a UC connection that already exists in the workspace. Leave `jdbc_url`, `jdbc_user`, and all secret fields NULL. The connection object owns the URL, credentials, and driver. Set `connection_database` to read from a database other than the connection's default.
+Set `connection_name` to a UC connection of `TYPE JDBC` that already exists in the workspace. Leave `jdbc_url`, `jdbc_user`, and all secret fields NULL. The connection object owns the URL, credentials, and driver; the SQL dialect is detected from its URL. On SQL Server, set `connection_database` to read from a database other than the one in the URL.
+
+Before inserting the row, check the connection with `DESCRIBE CONNECTION <name>`:
+- The type must be `JDBC`. A Lakehouse Federation connection (`SQLSERVER`, `POSTGRESQL`, `ORACLE`) fails with `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`; create a JDBC connection or use Option B.
+- `externalOptionsAllowList` must include `dbtable` and `fetchsize`, plus `partitionColumn,lowerBound,upperBound,numPartitions` when partitioned reads are used, `prepareQuery,sessionInitStatement` for SQL Server change procedures, and `database` when `connection_database` is set.
+
+`wiki/Source-Connections.md` has connectivity tests and `CREATE CONNECTION` examples.
 
 ```sql
 -- Example: UC Connection row
@@ -63,7 +69,7 @@ INSERT INTO catalog.schema.jdbc_ingestion_config VALUES (
   'watermark', NULL, NULL, false,               -- change_tracking, change_profile, then two settings left at their defaults
   false,                                        -- auto_cdc_from_snapshot
   NULL, NULL, NULL, NULL, NULL,                 -- jdbc_url, jdbc_user, secret_scope, secret_key, uc_secret_name
-  'my_sqlserver_connection',                    -- connection_name
+  'my_sqlserver_jdbc',                          -- connection_name
   5, 10000, 8,                                  -- watermark_threshold, fetch_size, num_partitions
   current_timestamp(),                          -- update_dttm
   true,                                         -- enabled

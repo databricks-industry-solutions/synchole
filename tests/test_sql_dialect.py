@@ -9,8 +9,8 @@ delta_tables.DeltaTable = object
 sys.modules.setdefault("delta.tables", delta_tables)
 
 from synchole.sql_dialect import (
+    connection_jdbc_url,
     detect_sql_dialect,
-    dialect_from_connection_type,
     sql_bigint_cast,
     sql_exists_subquery,
     sql_timestamp_literal,
@@ -32,14 +32,24 @@ class SqlDialectTest(unittest.TestCase):
         )
         self.assertEqual(detect_sql_dialect(""), "unknown")
 
-    def test_detect_from_uc_connection_type(self) -> None:
-        connection_type = types.SimpleNamespace(value="SQLSERVER")
-        self.assertEqual(
-            dialect_from_connection_type(connection_type), "sqlserver"
+    def test_jdbc_connection_url(self) -> None:
+        url = "jdbc:sqlserver://host:1433;databaseName=db"
+        connection = types.SimpleNamespace(connection_type=types.SimpleNamespace(value="JDBC"), url=url)
+        self.assertEqual(connection_jdbc_url("conn", connection), url)
+        from_options = types.SimpleNamespace(connection_type="JDBC", url=None, options={"url": url})
+        self.assertEqual(connection_jdbc_url("conn", from_options), url)
+
+    def test_federation_connection_is_rejected(self) -> None:
+        connection = types.SimpleNamespace(
+            connection_type=types.SimpleNamespace(value="SQLSERVER"), url=None, options={"host": "host"}
         )
-        self.assertEqual(dialect_from_connection_type("POSTGRESQL"), "postgres")
-        self.assertEqual(dialect_from_connection_type("ORACLE"), "oracle")
-        self.assertEqual(dialect_from_connection_type("MYSQL"), "unknown")
+        with self.assertRaisesRegex(ValueError, "'omop' has type SQLSERVER.*TYPE JDBC"):
+            connection_jdbc_url("omop", connection)
+
+    def test_jdbc_connection_without_url_is_rejected(self) -> None:
+        connection = types.SimpleNamespace(connection_type="JDBC", url=None, options={})
+        with self.assertRaisesRegex(ValueError, "Cannot read the URL of JDBC connection 'conn'"):
+            connection_jdbc_url("conn", connection)
 
     def test_timestamp_literal_per_engine(self) -> None:
         value = "2024-01-02 03:04:05"

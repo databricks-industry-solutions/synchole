@@ -7,15 +7,27 @@ from synchole.common import quote_sql_string
 SqlDialect = Literal["postgres", "sqlserver", "oracle", "unknown"]
 
 
-def dialect_from_connection_type(connection_type: object) -> SqlDialect:
-    """Map a Unity Catalog ConnectionType enum or string to a SQL dialect."""
-    value = getattr(connection_type, "value", connection_type)
-    normalized = str(value or "").upper()
-    return {
-        "POSTGRESQL": "postgres",
-        "SQLSERVER": "sqlserver",
-        "ORACLE": "oracle",
-    }.get(normalized, "unknown")
+def connection_jdbc_url(connection_name: str, connection: object) -> str:
+    """URL of a Unity Catalog connection that Spark reads with the databricks.connection option.
+
+    Spark accepts only JDBC connections there: Lakehouse Federation connections (SQLSERVER, POSTGRESQL,
+    ORACLE, ...) fail with CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION.
+    """
+    connection_type = getattr(connection, "connection_type", None)
+    type_name = str(getattr(connection_type, "value", connection_type) or "").upper()
+    if type_name != "JDBC":
+        raise ValueError(
+            f"Unity Catalog connection '{connection_name}' has type {type_name or 'unknown'}. SyncHole reads "
+            "with spark.read.format('jdbc') and the databricks.connection option, which accepts only JDBC "
+            "connections (CREATE CONNECTION ... TYPE JDBC). Create a JDBC connection, or set jdbc_url instead."
+        )
+    options = getattr(connection, "options", None) or {}
+    url = getattr(connection, "url", None) or options.get("url")
+    if not url:
+        raise ValueError(
+            f"Cannot read the URL of JDBC connection '{connection_name}', which SyncHole needs to pick the SQL dialect"
+        )
+    return str(url)
 
 
 def detect_sql_dialect(jdbc_url: str, extra: str = "") -> SqlDialect:

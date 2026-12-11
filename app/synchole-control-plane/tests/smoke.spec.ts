@@ -40,7 +40,7 @@ test('configuration screen exposes guided JDBC table discovery', async ({ page }
   await expect(page.getByRole('dialog').getByLabel('Ingestion group')).toBeVisible();
   await expect(page.getByLabel('Connection method')).toBeVisible();
   await expect(page.getByLabel('UC connection name')).toBeVisible();
-  await expect(page.getByText('Leave empty to use the database defined by the UC connection.')).toBeVisible();
+  await expect(page.getByText('SQL Server only. Leave empty to use the database in the connection URL.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Load available tables' })).toBeVisible();
   await expect(page.getByLabel('Change tracking')).toBeVisible();
   await page.getByLabel('Connection method').click();

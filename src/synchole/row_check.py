@@ -345,7 +345,7 @@ class RowCheckRunner:
         result: dict[str, Any] = {}
         where = "1=1"
         if self.has_range:
-            dialect = check_dialect(worker.sql_dialect, config.jdbc_url)
+            dialect = check_dialect(worker.sql_dialect, worker.source_url)
             where, target_df, result["checked_range"] = self.select_rows(
                 config, worker, dialect, self.source_fields(worker), target_df
             )
@@ -464,7 +464,7 @@ class RowCheckRunner:
         self, config: IngestionConfig, worker: TimestampWatermarkIngestionWorker, target_df
     ) -> dict[str, Any]:
         table = config.source_table_name
-        dialect = check_dialect(worker.sql_dialect, config.jdbc_url)
+        dialect = check_dialect(worker.sql_dialect, worker.source_url)
         # Source databases may return upper-case names (Oracle), so match columns case-insensitively and
         # use the source's spelling on both sides.
         source_fields = self.source_fields(worker)

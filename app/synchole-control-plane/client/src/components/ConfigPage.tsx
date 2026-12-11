@@ -710,10 +710,10 @@ function DiscoveryDialog({
                     </div>
                     <ControlledField
                       id="source-database"
-                      label={databaseType === 'oracle' ? 'Oracle service name (optional)' : 'Database (optional)'}
+                      label="Database (optional)"
                       value={database}
                       onChange={setDatabase}
-                      hint="Leave empty to use the database defined by the UC connection."
+                      hint="SQL Server only. Leave empty to use the database in the connection URL."
                     />
                   </>
                 ) : connectionMode === 'uc_secret' ? (
