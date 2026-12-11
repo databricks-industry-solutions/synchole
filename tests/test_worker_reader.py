@@ -48,8 +48,9 @@ class FakeReader:
         return self
 
 
-def connection(connection_type: str, url: str | None = None) -> types.SimpleNamespace:
-    return types.SimpleNamespace(connection_type=connection_type, url=url, options={})
+def connection(connection_type: str, driver: str | None = None) -> types.SimpleNamespace:
+    settings = types.SimpleNamespace(java_dependencies=[driver] if driver else [])
+    return types.SimpleNamespace(connection_type=connection_type, environment_settings=settings)
 
 
 class WorkerReaderTest(unittest.TestCase):
@@ -66,17 +67,17 @@ class WorkerReaderTest(unittest.TestCase):
     def test_jdbc_connection_passes_only_allow_listed_options(self) -> None:
         options = self.read_options(
             replace(CONFIG, jdbc_user="ignored", jdbc_secret_scope="scope", jdbc_secret_key="key"),
-            connection("JDBC", "jdbc:sqlserver://host:1433;databaseName=omop"),
+            connection("JDBC", "com.microsoft.sqlserver:mssql-jdbc:12.8.1.jre11"),
         )
         self.assertEqual(
             options, {"dbtable": "dbo.orders", "databricks.connection": "omop_jdbc", "fetchsize": "5000"}
         )
 
-    def test_dialect_comes_from_the_connection_url(self) -> None:
+    def test_dialect_comes_from_the_connection_driver(self) -> None:
         worker = TimestampWatermarkIngestionWorker(MagicMock(), RUNTIME, CONFIG)
         with patch("synchole.workers.base.WorkspaceClient") as client:
             client.return_value.connections.get.return_value = connection(
-                "JDBC", "jdbc:oracle:thin:@//host:1521/ORCL"
+                "JDBC", "/Volumes/main/libs/drivers/ojdbc11.jar"
             )
             self.assertEqual(worker.sql_dialect, "oracle")
 
@@ -87,7 +88,7 @@ class WorkerReaderTest(unittest.TestCase):
     def test_connection_database_is_passed_for_sql_server(self) -> None:
         options = self.read_options(
             replace(CONFIG, connection_database="omop_cdm"),
-            connection("JDBC", "jdbc:sqlserver://host:1433;databaseName=master"),
+            connection("JDBC", "com.microsoft.sqlserver:mssql-jdbc:12.8.1.jre11"),
         )
         self.assertEqual(options["database"], "omop_cdm")
 
@@ -95,7 +96,7 @@ class WorkerReaderTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "works only with SQL Server"):
             self.read_options(
                 replace(CONFIG, connection_database="other"),
-                connection("JDBC", "jdbc:postgresql://host:5432/db"),
+                connection("JDBC", "org.postgresql:postgresql:42.7.7"),
             )
 
 

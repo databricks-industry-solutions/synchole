@@ -8,7 +8,8 @@ Every config row reads its source over JDBC, in one of two ways:
 | **Unity Catalog JDBC connection** | `connection_name` (and optionally `connection_database`)                     | The connection                       |
 
 SyncHole supports **SQL Server**, **PostgreSQL** (including [Lakebase](Lakebase-Test-Setup)) and **Oracle**. The SQL
-dialect comes from the JDBC URL: the row's `jdbc_url`, or the `url` of the connection.
+dialect comes from the row's `jdbc_url`, or from the driver of the connection: the API doesn't return a connection's
+URL, so SyncHole reads its `java_dependencies`.
 
 > **Use a `TYPE JDBC` connection, not a Lakehouse Federation one.** SyncHole reads with
 > `spark.read.format("jdbc").option("databricks.connection", ...)`, and Spark accepts only JDBC connections there.
@@ -138,6 +139,8 @@ the full reference. Requirements:
 - No driver is built in: every connection names its driver in `java_dependencies`, as a Maven Central coordinate or
   a JAR in a Unity Catalog volume. Maven coordinates need serverless, Databricks Runtime 19 and above, or SQL
   warehouses 2026.43 and above; otherwise use a volume JAR. Pin the driver version you tested.
+- SyncHole picks the SQL dialect from that driver: use its Maven coordinate, or keep `mssql`, `postgresql` or `ojdbc`
+  in the JAR file name (as in the examples below). Other names are rejected.
 
 `externalOptionsAllowList` lists the options a reader may set. SyncHole always sets `dbtable` and `fetchsize`. Add the
 others SyncHole needs for your rows:
@@ -220,7 +223,7 @@ The identity each ingestion job runs as needs `USE CONNECTION`, and `READ VOLUME
 
 ```sql
 GRANT USE CONNECTION ON CONNECTION sqlserver_jdbc TO `<user, group or service principal>`;
-DESCRIBE CONNECTION sqlserver_jdbc;   -- shows the type (JDBC), the URL and externalOptionsAllowList
+DESCRIBE CONNECTION sqlserver_jdbc;   -- shows the type (JDBC), externalOptionsAllowList and the driver
 ```
 
 Don't keep a real password in a saved notebook or query. Type it in when you create the connection, then clear the
@@ -271,6 +274,7 @@ left empty. See [Configuration Table](Configuration-Table#adding-config-rows).
 | `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION` or `Unity Catalog connection '…' has type SQLSERVER` | The connection is a Lakehouse Federation connection. Create a `TYPE JDBC` connection (step 3), or use `jdbc_url`.                                               |
 | `FAILED_JDBC.CONNECTION` / `Failed to connect`                                | A generic wrapper. Expand the stack trace and read the last `Caused by:` line, then run steps 1 and 2 on the same compute.                                        |
 | An option is not allowed for the connection                                    | Add the option to `externalOptionsAllowList` (step 3), or drop `user` / `password` from the read: they come from the connection.                                 |
+| `Cannot tell the SQL dialect of JDBC connection`                              | The driver's Maven coordinate or JAR name doesn't say which database it is for. Use the Maven coordinate, or rename the JAR to keep `mssql`, `postgresql` or `ojdbc` in it, then recreate the connection. |
 | `connection_database works only with SQL Server`                              | Put the database in the connection URL and create one connection per database.                                                                                  |
 | `Login failed for user` (SQL Server 18456)                                    | Wrong user or password, SQL authentication is turned off, or the login can't open that database. Try `databaseName=master` to tell them apart.                  |
 | `Cannot open database "…"` (SQL Server 4060)                                  | The login works but has no access to that database, or the name is wrong.                                                                                        |

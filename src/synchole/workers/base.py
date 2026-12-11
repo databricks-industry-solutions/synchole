@@ -14,7 +14,7 @@ from synchole.common import quote_sql_string
 from synchole.models import IngestionConfig, JdbcRuntimeSettings, ReadResult
 from synchole.sql_dialect import (
     SqlDialect,
-    connection_jdbc_url,
+    connection_dialect,
     detect_sql_dialect,
     watermark_window_predicate,
 )
@@ -62,16 +62,11 @@ class JdbcIngestionWorker(ABC):
         return str(row["status"]) if row and row["status"] is not None else None
 
     @cached_property
-    def source_url(self) -> str:
-        """JDBC URL of the source: jdbc_url, or the URL of the Unity Catalog JDBC connection."""
-        if self.config.jdbc_url:
-            return self.config.jdbc_url
-        connection = WorkspaceClient().connections.get(name=self.config.connection_name)
-        return connection_jdbc_url(self.config.connection_name, connection)
-
-    @cached_property
     def sql_dialect(self) -> SqlDialect:
-        return detect_sql_dialect(self.source_url)
+        if self.config.jdbc_url:
+            return detect_sql_dialect(self.config.jdbc_url)
+        connection = WorkspaceClient().connections.get(name=self.config.connection_name)
+        return connection_dialect(self.config.connection_name, connection)
 
     def process(self) -> dict[str, Any]:
         _ctx = {

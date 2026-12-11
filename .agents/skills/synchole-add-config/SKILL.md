@@ -46,7 +46,7 @@ Every config row must use **one** of two connection methods:
 
 ### Option A — Unity Catalog Connection (preferred)
 
-Set `connection_name` to a UC connection of `TYPE JDBC` that already exists in the workspace. Leave `jdbc_url`, `jdbc_user`, and all secret fields NULL. The connection object owns the URL, credentials, and driver; the SQL dialect is detected from its URL. On SQL Server, set `connection_database` to read from a database other than the one in the URL.
+Set `connection_name` to a UC connection of `TYPE JDBC` that already exists in the workspace. Leave `jdbc_url`, `jdbc_user`, and all secret fields NULL. The connection object owns the URL, credentials, and driver; the SQL dialect is detected from its driver (`java_dependencies`), whose Maven coordinate or JAR name must contain `mssql`, `postgresql` or `ojdbc`. On SQL Server, set `connection_database` to read from a database other than the one in the URL.
 
 Before inserting the row, check the connection with `DESCRIBE CONNECTION <name>`:
 - The type must be `JDBC`. A Lakehouse Federation connection (`SQLSERVER`, `POSTGRESQL`, `ORACLE`) fails with `CONNECTION_TYPE_NOT_SUPPORTED_FOR_OPTIONS_INJECTION`; create a JDBC connection or use Option B.
