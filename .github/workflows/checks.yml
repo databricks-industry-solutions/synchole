@@ -18,7 +18,9 @@ concurrency:
 
 jobs:
   python:
+    name: Python checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,7 +45,9 @@ jobs:
         run: pytest tests -q -p no:cacheprovider
 
   app:
+    name: App checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: app/synchole-control-plane
@@ -58,8 +62,9 @@ jobs:
         with:
           node-version: "22"
 
+      # Skips dependency install scripts; the checks don't need their native builds.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Typecheck
         run: npm run typecheck

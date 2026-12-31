@@ -2,9 +2,9 @@
 
 ## CI
 
-`.github/workflows/checks.yml` runs on every pull request and push to `main`, on GitHub-hosted runners with a read-only token and no secrets. It runs `ruff check` and the unit tests in `tests/`, plus typecheck, lint, format and Vitest for the Control Plane app. Python dependencies are installed from hash-pinned lockfiles (`requirements-dev.txt`, `requirements-pyspark.txt`), and npm dependencies with `npm ci`. Run the same tests locally with `PYTHONPATH=src pytest tests`.
+`.github/workflows/checks.yml` runs on every pull request and push to `main`, on GitHub-hosted runners with a read-only token and no secrets. It runs `ruff check` and the unit tests in `tests/`, plus typecheck, lint, format and Vitest for the Control Plane app. Python dependencies are installed from hash-pinned lockfiles (`requirements-dev.txt`, `requirements-pyspark.txt`), and npm dependencies with `npm ci --ignore-scripts`. Run the same tests locally with `PYTHONPATH=src pytest tests`.
 
-`.github/workflows/publish.yaml` publishes `docs/slides.html` to GitHub Pages when it changes on `main`.
+`.github/workflows/publish.yaml` publishes `docs/slides.html` to GitHub Pages when it changes on `main`. It is turned off (`if: false`) until Pages is set up and the workflow has its own Actions review.
 
 The `demo_workflow` job (`resources/synchole_demo_workflow.yml`) is a serverless smoke test that installs the package from the deployed bundle and runs `tests/` (`tests/run_in_databricks.py`, dependencies pinned in `tests/requirements.txt`). Run it manually with `databricks bundle run demo_workflow`.
 
